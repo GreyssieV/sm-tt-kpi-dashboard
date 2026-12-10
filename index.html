@@ -464,6 +464,35 @@
       (goalStr ? '<div class="goal">'+goalStr+'</div>' : '<div class="goal">&nbsp;</div>')+'</div>';
   }
 
+  // Combined (ShowMojo + Tenant Turner) rates, weighted by volume.
+  // Showing rate = held / scheduled; RPC conv. rate = demos set / RPCs; denominators are backed out as numerator / rate.
+  function combWeighted(nSM, nTT, rSM, rTT){
+    if (!nSM || !nTT || !rSM || !rTT) return null;
+    return (nSM+nTT)/(nSM/rSM + nTT/rTT);
+  }
+  function combinedRates(i){
+    var A = ACTUALS, G = GOALS, c = {};
+    c.show  = combWeighted(A.SM.held[i], A.TT.held[i], A.SM.showing[i], A.TT.showing[i]);
+    c.showG = combWeighted(G.SM.held[i], G.TT.held[i], G.SM.showing[i], G.TT.showing[i]);
+    c.rpc   = combWeighted(A.SM.demos[i], A.TT.demos[i], A.SM.rpcDemo[i], A.TT.rpcDemo[i]);
+    c.rpcG  = combWeighted(G.SM.demos[i], G.TT.demos[i], G.SM.rpcDemo[i], G.TT.rpcDemo[i]);
+    var held = A.SM.held[i] + A.TT.held[i];
+    c.conv  = held ? (A.SM.sales[i] + A.TT.sales[i]) / held : null;
+    var gh = G.SM.held[i] + G.TT.held[i];
+    c.convG = (G.SM.salesConv[i]!=null && G.TT.salesConv[i]!=null && gh) ? (G.SM.salesConv[i]*G.SM.held[i] + G.TT.salesConv[i]*G.TT.held[i]) / gh : null;
+    return c;
+  }
+  function rateCardsHtml(i){
+    var c = combinedRates(i);
+    function rc(label, v, g){
+      return card(label, v!=null ? fmtPct(v) : "N/A", g!=null ? "Goal: "+fmtPct(g) : "Goal: n/a", (g!=null && v!=null ? rateCls(v,g) : "") || "neutral");
+    }
+    return '<div style="grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:16px;">' +
+      rc("Showing Rate — Combined", c.show, c.showG) +
+      rc("RPC Conv. Rate — Combined", c.rpc, c.rpcG) +
+      rc("Sales Conv. Rate — Combined", c.conv, c.convG) + '</div>';
+  }
+
   function render(i){
     var month = MONTHS[i];
     document.getElementById('overviewTitle').textContent = month + " — KPI Overview";
@@ -494,10 +523,7 @@
       nh2 += card("Demos Held", nh, "Goal: n/a", "neutral");
       nh2 += card("Total Sales", ns, "Goal: n/a", "neutral");
       nh2 += card("Total ARR", fmtMoney(na), "Goal: n/a", "neutral");
-      nh2 += card("RPC Conv. Rate — SM", fmtPct(sm.rpcDemo[i]), "Goal: n/a", "neutral", "sm");
-      nh2 += card("RPC Conv. Rate — TT", fmtPct(tt.rpcDemo[i]), "Goal: n/a", "neutral", "tt");
-      nh2 += card("Showing Rate — SM", fmtPct(sm.showing[i]), "Goal: n/a", "neutral", "sm");
-      nh2 += card("Showing Rate — TT", fmtPct(tt.showing[i]), "Goal: n/a", "neutral", "tt");
+      nh2 += rateCardsHtml(i);
       document.getElementById('cardGrid').innerHTML = nh2;
       var nb = [];
       if (i+1 < MONTHS.length){
@@ -535,10 +561,7 @@
     html += card("Demos Held", held, "Goal: "+goalHeld+" ("+pct(held,goalHeld)+"%)", cls(held,goalHeld));
     html += card("Total Sales", sales, "Goal: "+goalSales+" ("+pct(sales,goalSales)+"%)", cls(sales,goalSales));
     html += card("Total ARR", fmtMoney(arr), "Goal: "+fmtMoney(goalArr)+" ("+pct(arr,goalArr)+"%)", cls(arr,goalArr));
-    html += card("RPC Conv. Rate — SM", fmtPct(rpcSM), rpcSMgoal!=null ? "Goal: "+fmtPct(rpcSMgoal) : "Goal: n/a", rateCls(rpcSM,rpcSMgoal), "sm");
-    html += card("RPC Conv. Rate — TT", fmtPct(rpcTT), rpcTTgoal!=null ? "Goal: "+fmtPct(rpcTTgoal) : "Goal: n/a", rateCls(rpcTT,rpcTTgoal), "tt");
-    html += card("Showing Rate — SM", fmtPct(showSM), showSMgoal!=null ? "Goal: "+fmtPct(showSMgoal) : "Goal: n/a", rateCls(showSM,showSMgoal), "sm");
-    html += card("Showing Rate — TT", fmtPct(showTT), showTTgoal!=null ? "Goal: "+fmtPct(showTTgoal) : "Goal: n/a", rateCls(showTT,showTTgoal), "tt");
+    html += rateCardsHtml(i);
     document.getElementById('cardGrid').innerHTML = html;
 
     // Context bullets — compare vs prior month (i+1, since array is most-recent-first)
@@ -562,9 +585,13 @@
       bullets.push("Total sales at "+pct(sales,goalSales)+"% of goal ("+sales+" vs. "+goalSales+").");
       bullets.push("ARR at "+pct(arr,goalArr)+"% of goal ("+fmtMoney(arr)+" vs. "+fmtMoney(goalArr)+").");
     }
-    var showSMok = showSMgoal!=null && Math.round(showSM*100)>=Math.round(showSMgoal*100);
-    var showTTok = showTTgoal!=null && Math.round(showTT*100)>=Math.round(showTTgoal*100);
-    bullets.push("Showing rate — SM "+fmtPct(showSM)+(showSMgoal!=null?" vs. "+fmtPct(showSMgoal)+" goal ("+(showSMok?"met":"missed")+")":"")+"; TT "+fmtPct(showTT)+(showTTgoal!=null?" vs. "+fmtPct(showTTgoal)+" goal ("+(showTTok?"met":"missed")+")":"")+".");
+    var cr = combinedRates(i);
+    var rateLine = function(label, v, g){ return label+" "+fmtPct(v)+(g!=null ? " vs. "+fmtPct(g)+" goal ("+(Math.round(v*100)>=Math.round(g*100)?"met":"missed")+")" : ""); };
+    var rl = [];
+    if (cr.show!=null) rl.push(rateLine("Showing rate", cr.show, cr.showG));
+    if (cr.rpc!=null) rl.push(rateLine("RPC conv. rate", cr.rpc, cr.rpcG));
+    if (cr.conv!=null) rl.push(rateLine("Sales conv. rate", cr.conv, cr.convG));
+    if (rl.length) bullets.push("Combined rates — "+rl.join("; ")+".");
 
     document.getElementById('contextBox').innerHTML = "⚠️ <strong>Context:</strong><ul>" + bullets.map(function(b){return "<li>"+b+"</li>";}).join("") + "</ul>";
   }
