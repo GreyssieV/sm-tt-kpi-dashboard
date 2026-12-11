@@ -480,6 +480,8 @@
     c.conv  = held ? (A.SM.sales[i] + A.TT.sales[i]) / held : null;
     var gh = G.SM.held[i] + G.TT.held[i];
     c.convG = (G.SM.salesConv[i]!=null && G.TT.salesConv[i]!=null && gh) ? (G.SM.salesConv[i]*G.SM.held[i] + G.TT.salesConv[i]*G.TT.held[i]) / gh : null;
+    // No explicit sales conv. goal entered: use the implied target (goal sales / goal held)
+    if (c.convG == null && gh && G.SM.sales[i]!=null && G.TT.sales[i]!=null) c.convG = (G.SM.sales[i] + G.TT.sales[i]) / gh;
     return c;
   }
   function rateCardsHtml(i){
